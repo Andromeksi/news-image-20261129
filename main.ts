@@ -1,12 +1,14 @@
-// THE DAILY SHOCK! — Sunday 29 November 2026, summed up LOUD.
-// A deliberately ugly, tacky, maximalist tabloid front page.
-// Garish clashing colours, rainbow masthead, starbursts, zigzags —
-// ugly ON PURPOSE (the user asked for jelek dan norak).
-// The news itself is real and verified: Spain's election, the Gaza
-// stabilisation force, the Hormuz sea drone, the LA quake, Taiwan's
-// DPP surge, Black Friday's $13.1bn. Facts stay straight; the
-// STYLE is the joke. Everything is drawn from scratch with a
-// hand-made chunky bitmap font and a hand-written PNG encoder.
+// WORLD NEWS OF THE DAY — Sunday 29 November 2026, as a 1950-style
+// editorial news map. Anatomy like the 1950 "WORLD NEWS OF THE WEEK"
+// reference: a world map with numbered callouts on top, neat editorial
+// columns below, one infographic panel in the middle. Neat, not loud:
+// cream newsprint, muted land colours, one red accent. Stronger visual
+// storytelling: the map IS the story index (numbers on the map match the
+// numbered stories below), a 3D bar chart for the Spain result, shaded
+// relief continents, beveled callout badges, an isometric ballot box.
+// The news itself is real and verified (same six stories as v2, sources
+// named under every story). Everything is drawn from scratch with a
+// hand-made bitmap font and a hand-written PNG encoder.
 // Node 22 stdlib only, no network, no randomness, no timestamps:
 // two runs write byte-identical files.
 import * as fs from "node:fs";
@@ -21,16 +23,35 @@ const H = 1024;
 type RGB = [number, number, number];
 const BLACK: RGB = [0, 0, 0];
 const WHITE: RGB = [255, 255, 255];
+const INK: RGB = [26, 26, 26];
+const PAPER: RGB = [245, 239, 221];
+const PAPER_DARK: RGB = [232, 224, 200];
+const SEA: RGB = [211, 228, 218];
+const SEA_TOP: RGB = [224, 236, 228];
+const GRID: RGB = [168, 191, 178];
+const RULE_GREY: RGB = [160, 150, 130];
 const YELLOW: RGB = [255, 230, 0];
-const MAGENTA: RGB = [255, 0, 170];
-const PINK: RGB = [255, 105, 180];
-const RED: RGB = [230, 0, 18];
-const ORANGE: RGB = [255, 127, 0];
-const LIME: RGB = [124, 252, 0];
-const CYAN: RGB = [0, 229, 255];
-const BLUE: RGB = [0, 51, 255];
-const GREEN: RGB = [0, 200, 83];
-const PURPLE: RGB = [138, 43, 226];
+// Muted 1950 news-map land colours.
+const LAND_NA: RGB = [127, 166, 99];
+const LAND_SA: RGB = [217, 180, 74];
+const LAND_AF: RGB = [217, 140, 74];
+const LAND_EU: RGB = [198, 93, 78];
+const LAND_AS: RGB = [142, 124, 195];
+const LAND_AU: RGB = [198, 93, 78];
+const LAND_GL: RGB = [185, 196, 168];
+const ACCENT: RGB = [176, 58, 46];
+// Party colours for the Spain seats chart.
+const PP_BLUE: RGB = [46, 90, 136];
+const PSOE_RED: RGB = [192, 57, 43];
+const VOX_GREEN: RGB = [39, 174, 96];
+const OTH_GREY: RGB = [128, 128, 128];
+
+function lighten(c: RGB, f: number): RGB {
+  return [0, 1, 2].map((i) => Math.round(c[i] + (255 - c[i]) * f)) as RGB;
+}
+function shade(c: RGB, f: number): RGB {
+  return [0, 1, 2].map((i) => Math.round(c[i] * (1 - f))) as RGB;
+}
 
 // ---------------------------------------------------------------- canvas
 class Canvas {
@@ -152,6 +173,103 @@ class Canvas {
       );
     }
   }
+  vGrad(x: number, y: number, w: number, h: number, cTop: RGB, cBottom: RGB): void {
+    for (let yy = 0; yy < h; yy++) {
+      const t = h <= 1 ? 0 : yy / (h - 1);
+      const c: RGB = [0, 1, 2].map((i) => Math.round(cTop[i] + (cBottom[i] - cTop[i]) * t)) as RGB;
+      this.rect(x, y + yy, w, 1, c);
+    }
+  }
+  shadedPoly(points: Array<[number, number]>, cTop: RGB, cBottom: RGB): void {
+    // scanline fill, colour lerped top-to-bottom: cheap relief shading.
+    let minY = H;
+    let maxY = 0;
+    for (const [, y] of points) {
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    const span = Math.max(1, maxY - minY);
+    for (let y = Math.max(0, minY); y <= Math.min(H - 1, maxY); y++) {
+      const t = (y - minY) / span;
+      const c: RGB = [0, 1, 2].map((i) => Math.round(cTop[i] + (cBottom[i] - cTop[i]) * t)) as RGB;
+      const xs: number[] = [];
+      for (let i = 0; i < points.length; i++) {
+        const [x0, y0] = points[i];
+        const [x1, y1] = points[(i + 1) % points.length];
+        if ((y0 <= y && y1 > y) || (y1 <= y && y0 > y)) {
+          xs.push(x0 + ((y - y0) * (x1 - x0)) / (y1 - y0));
+        }
+      }
+      xs.sort((a, b) => a - b);
+      for (let i = 0; i + 1 < xs.length; i += 2) {
+        const a = Math.max(0, Math.ceil(xs[i]));
+        const b = Math.min(W - 1, Math.floor(xs[i + 1]));
+        for (let x = a; x <= b; x++) this.set(x, y, c);
+      }
+    }
+  }
+  strokePoly(points: Array<[number, number]>, c: RGB): void {
+    for (let i = 0; i < points.length; i++) {
+      const [x0, y0] = points[i];
+      const [x1, y1] = points[(i + 1) % points.length];
+      this.line(x0, y0, x1, y1, c);
+    }
+  }
+  bar3D(x: number, yBase: number, w: number, h: number, d: number, cF: RGB, cT: RGB, cS: RGB): void {
+    // extruded 3D bar: front face + lighter top + darker side.
+    this.poly(
+      [
+        [x + w, yBase - h],
+        [x + w + d, yBase - h - d],
+        [x + w + d, yBase - d],
+        [x + w, yBase],
+      ],
+      cS,
+    );
+    this.poly(
+      [
+        [x, yBase - h],
+        [x + d, yBase - h - d],
+        [x + w + d, yBase - h - d],
+        [x + w, yBase - h],
+      ],
+      cT,
+    );
+    this.rect(x, yBase - h, w, h, cF);
+    this.border(x, yBase - h, w, h, 1, INK);
+    this.line(x, yBase - h, x + d, yBase - h - d, INK);
+    this.line(x + w, yBase - h, x + w + d, yBase - h - d, INK);
+    this.line(x + d, yBase - h - d, x + w + d, yBase - h - d, INK);
+    this.line(x + w + d, yBase - h - d, x + w + d, yBase - d, INK);
+  }
+  isoBox(x: number, yBase: number, s: number, cF: RGB, cT: RGB, cS: RGB): void {
+    // small isometric cube (ballot box): front + top + side.
+    const d = Math.round(s * 0.45);
+    this.poly(
+      [
+        [x + s, yBase - s],
+        [x + s + d, yBase - s - d],
+        [x + s + d, yBase - d],
+        [x + s, yBase],
+      ],
+      cS,
+    );
+    this.poly(
+      [
+        [x, yBase - s],
+        [x + d, yBase - s - d],
+        [x + s + d, yBase - s - d],
+        [x + s, yBase - s],
+      ],
+      cT,
+    );
+    this.rect(x, yBase - s, s, s, cF);
+    this.border(x, yBase - s, s, s, 1, INK);
+    // ballot slot across the top face
+    const cx = x + Math.round((s + d) / 2);
+    const cy = yBase - s - Math.round(d / 2);
+    this.thickLine(cx - 9, cy, cx + 9, cy, 2, INK);
+  }
 }
 
 // ---------------------------------------------------------------- font
@@ -185,7 +303,7 @@ const FONT: Record<string, string[]> = {
   Z: ["######", "....#.", "...#..", "..#...", ".#....", "#.....", "#.....", "######"],
   "0": [".####.", "#....#", "#...##", "#..#.#", "#.#..#", "##...#", "#....#", ".####."],
   "1": ["...#..", "..##..", "...#..", "...#..", "...#..", "...#..", "...#..", ".####."],
-  "2": [".####.", "#....#", "....#.", "...#..", "..#...", ".#....", "#.....", "######"],
+  "2": [".####.", "....#.", "....#.", ".####.", "#.....", "#.....", "#.....", "######"],
   "3": ["#####.", "....#.", "....#.", ".####.", "....#.", "....#.", "#....#", ".####."],
   "4": ["...#..", "..##..", ".#.#..", "#..#..", "######", "...#..", "...#..", "...#.."],
   "5": ["######", "#.....", "#####.", "....#.", "....#.", "....#.", "#....#", ".####."],
@@ -347,204 +465,211 @@ function drawPanel(cv: Canvas, x: number, y: number, w: number, h: number, bg: R
   cv.border(x, y, w, h, 5, BLACK);
 }
 
+// ---------------------------------------------------------------- map data
+// Simplified continent outlines in [lon, lat] (equirectangular).
+const NA: Array<[number, number]> = [[-168,66],[-162,60],[-155,58],[-150,61],[-140,60],[-135,57],[-130,54],[-127,50],[-124,44],[-122,38],[-118,33],[-112,29],[-108,25],[-104,21],[-98,17],[-94,17],[-90,14],[-86,12],[-83,9],[-80,8],[-78,8],[-81,12],[-84,16],[-87,21],[-90,21],[-92,19],[-95,19],[-97,17],[-97,22],[-95,28],[-90,29],[-85,30],[-81,26],[-80,31],[-76,35],[-75,38],[-73,41],[-70,43],[-67,45],[-64,44],[-60,46],[-55,51],[-58,55],[-63,58],[-68,58],[-72,61],[-77,62],[-82,64],[-88,65],[-93,66],[-97,68],[-105,68],[-115,69],[-125,70],[-135,69],[-145,70],[-155,71],[-163,69],[-168,66]];
+const GL: Array<[number, number]> = [[-56,64],[-50,60],[-43,60],[-40,64],[-33,68],[-25,70],[-21,73],[-24,76],[-32,78],[-45,77],[-55,75],[-58,70],[-56,64]];
+const SA: Array<[number, number]> = [[-79,9],[-77,4],[-80,-3],[-81,-6],[-78,-11],[-73,-17],[-70,-22],[-70,-29],[-72,-36],[-73,-43],[-74,-50],[-70,-54],[-66,-55],[-68,-50],[-65,-45],[-62,-40],[-58,-34],[-52,-32],[-48,-27],[-41,-22],[-39,-16],[-35,-9],[-35,-6],[-40,-3],[-44,-2],[-50,0],[-54,2],[-58,6],[-62,9],[-67,11],[-72,12],[-76,10],[-79,9]];
+const AF: Array<[number, number]> = [[-17,15],[-17,21],[-15,27],[-10,30],[-6,33],[-2,35],[10,37],[11,34],[20,32],[30,31],[32,31],[35,28],[37,22],[39,18],[43,12],[48,11],[51,12],[44,10],[41,3],[40,-4],[40,-10],[37,-17],[35,-22],[32,-26],[28,-33],[20,-35],[17,-32],[15,-27],[13,-18],[12,-10],[13,-5],[9,4],[4,6],[-8,5],[-13,8],[-17,12],[-17,15]];
+const EU: Array<[number, number]> = [[-10,37],[-9,43],[-2,44],[-2,48],[-5,48],[-2,50],[2,51],[5,53],[8,57],[10,59],[6,60],[5,62],[12,64],[18,66],[25,68],[30,70],[40,68],[44,66],[40,62],[30,60],[24,59],[21,55],[19,54],[14,54],[8,54],[8,57],[5,58],[3,54],[0,53],[-3,51],[-5,50],[-10,44],[-10,37]];
+const UK: Array<[number, number]> = [[-5,50],[-3,53],[-5,56],[-3,58],[-1,57],[0,53],[-5,50]];
+const AS: Array<[number, number]> = [[30,36],[35,36],[42,38],[44,42],[48,44],[40,47],[35,50],[40,52],[45,55],[50,58],[55,60],[60,62],[65,66],[70,68],[75,70],[80,72],[90,74],[100,76],[110,74],[120,73],[130,72],[140,72],[150,70],[158,68],[162,64],[170,66],[178,65],[178,62],[170,60],[162,60],[158,56],[156,52],[150,50],[142,50],[140,44],[135,43],[130,42],[127,40],[126,38],[122,38],[120,34],[122,30],[120,27],[118,25],[114,22],[110,20],[108,18],[106,10],[105,8],[103,6],[101,8],[99,10],[97,15],[95,16],[92,21],[90,22],[88,22],[86,20],[84,18],[82,17],[80,15],[80,13],[77,10],[76,8],[74,12],[72,18],[70,20],[66,25],[62,25],[58,25],[56,26],[54,26],[52,24],[50,26],[48,24],[46,22],[44,20],[42,18],[40,20],[38,24],[36,28],[35,31],[34,33],[33,36],[30,36]];
+const JP: Array<[number, number]> = [[130,31],[132,33],[135,34],[137,35],[139,36],[140,38],[141,40],[142,42],[144,44],[141,43],[139,40],[137,37],[134,35],[131,33],[130,31]];
+const ID: Array<[number, number]> = [[95,5],[98,3],[100,0],[104,-2],[106,-6],[110,-7],[114,-8],[119,-9],[120,-10],[115,-8],[110,-7],[105,-5],[100,-1],[97,3],[95,5]];
+const NG: Array<[number, number]> = [[131,-1],[136,-2],[141,-3],[146,-6],[150,-9],[146,-8],[141,-7],[136,-4],[131,-1]];
+const AU: Array<[number, number]> = [[114,-22],[113,-26],[115,-32],[118,-35],[124,-33],[129,-32],[132,-32],[135,-35],[138,-35],[140,-38],[145,-38],[150,-37],[153,-32],[153,-27],[150,-23],[146,-19],[142,-15],[142,-11],[137,-12],[135,-15],[132,-12],[130,-13],[126,-14],[122,-17],[118,-20],[114,-22]];
+const NZ: Array<[number, number]> = [[167,-45],[170,-42],[174,-39],[176,-38],[173,-41],[169,-44],[167,-45]];
+
+function drawBadge(cv: Canvas, x: number, y: number, n: number): void {
+  // numbered callout badge with a drop shadow: beveled, 3D.
+  cv.circle(x + 2, y + 2, 12, RULE_GREY);
+  cv.circle(x, y, 12, INK);
+  cv.circle(x, y, 10, WHITE);
+  drawTextCentered(cv, String(n), x, y - 4, 1, INK);
+}
+
+function drawStory(cv: Canvas, x: number, y: number, w: number, num: number, headline: string, body: string, source: string): number {
+  // one numbered editorial item: red number chip, headline, body, source.
+  cv.rect(x, y, 22, 22, ACCENT);
+  drawTextCentered(cv, String(num), x + 11, y + 3, 2, WHITE);
+  const hl = wrapText(headline, 2, w - 30);
+  hl.forEach((ln, i) => drawText(cv, ln, x + 30, y + i * 18, 2, INK));
+  let cy = y + hl.length * 18 + 6;
+  const bl = wrapText(body, 1, w);
+  bl.forEach((ln, i) => drawText(cv, ln, x, cy + i * 11, 1, INK));
+  cy += bl.length * 11 + 4;
+  drawText(cv, "SOURCE: " + source, x, cy, 1, ACCENT);
+  return cy + 14;
+}
+
+// ---------------------------------------------------------------- layout
 function draw(): Canvas {
   const cv = new Canvas();
 
-  // --- background: loud yellow + magenta polka dots
-  cv.rect(0, 0, W, H, YELLOW);
-  for (let gy = 0; gy < H; gy += 46) {
-    for (let gx = (gy / 46) % 2 === 0 ? 0 : 23; gx < W; gx += 46) {
-      cv.circle(gx, gy, 5, MAGENTA);
-    }
+  // --- paper + double frame
+  cv.rect(0, 0, W, H, PAPER);
+  cv.border(8, 8, W - 16, H - 16, 3, INK);
+  cv.border(14, 14, W - 28, H - 28, 1, INK);
+
+  // --- masthead
+  drawTextCentered(cv, "WORLD NEWS OF THE DAY", W / 2, 26, 4, INK);
+  cv.rect(24, 74, W - 48, 2, INK);
+  cv.rect(24, 79, W - 48, 1, INK);
+  drawText(cv, "SUNDAY, NOVEMBER 29, 2026", 24, 90, 2, INK);
+  drawText(cv, "VOL. 1 - NO. 29", W - 24 - textWidth("VOL. 1 - NO. 29", 2), 90, 2, INK);
+
+  // --- world map (equirectangular, lon -180..180, lat 80..-60)
+  const MX = 24;
+  const MY = 112;
+  const MW = 976;
+  const MH = 424;
+  cv.rect(MX + 5, MY + 5, MW, MH, [200, 192, 170]);
+  cv.vGrad(MX, MY, MW, MH, SEA_TOP, SEA);
+  for (let lon = -150; lon <= 150; lon += 30) {
+    const gx = MX + Math.round(((lon + 180) / 360) * MW);
+    cv.line(gx, MY, gx, MY + MH, GRID);
   }
-
-  // --- date strip
-  cv.rect(0, 0, W, 30, BLACK);
-  drawTextCentered(cv, "* SUNDAY 29 NOVEMBER 2026 *", W / 2, 7, 2, YELLOW);
-
-  // --- masthead: rainbow letters, black outline, deliberately loud
-  const mast = "THE DAILY SHOCK!";
-  const rainbow: RGB[] = [RED, BLUE, GREEN, MAGENTA, ORANGE, PURPLE, CYAN];
-  const mScale = 5;
-  const mW = textWidth(mast, mScale);
-  let mx = Math.floor((W - mW) / 2);
-  const my = 48;
-  for (let i = 0; i < mast.length; i++) {
-    const ch = mast[i];
-    if (ch !== " ") {
-      const col = rainbow[i % rainbow.length];
-      drawTextOutline(cv, ch, mx, my, mScale, col, BLACK);
-    }
-    mx += ADV * mScale;
+  for (let lat = 60; lat >= -60; lat -= 30) {
+    const gy = MY + Math.round(((80 - lat) / 140) * MH);
+    cv.line(MX, gy, MX + MW, gy, GRID);
   }
-  drawTextCentered(cv, "WORLD NEWS - BUT LOUDER!!!", W / 2, 104, 2, BLACK);
-
-  // --- BREAKING! starburst sticker, top right
-  cv.star(930, 92, 78, 54, 12, RED);
-  cv.star(930, 92, 70, 48, 12, YELLOW);
-  cv.star(930, 92, 62, 44, 12, RED);
-  drawTextCenteredOutline(cv, "BREAKING!", 930, 84, 2, YELLOW, BLACK);
-
-  // --- LEAD: Spain (red panel, yellow border)
-  drawPanel(cv, 16, 152, 992, 248, RED);
-  drawText(cv, "TOP STORY!!!", 36, 166, 2, YELLOW);
-  drawTextOutline(cv, "SPAIN SWINGS RIGHT!", 36, 188, 6, WHITE, BLACK);
-  const sub1 = wrapText(
-    "PP wins 132 seats, Vox 52 makes it kingmaker. Sanchez concedes defeat and quits as party chief. Turnout near 80% - the highest since democracy.",
-    2,
-    640,
-  );
-  sub1.forEach((ln, i) => drawText(cv, ln, 36, 252 + i * 20, 2, WHITE));
-  // bar chart: PP 132 / PSOE 116 / VOX 52
-  const bars: Array<[string, number, RGB, number]> = [
-    ["PP", 132, YELLOW, 726],
-    ["PSOE", 116, CYAN, 806],
-    ["VOX", 52, LIME, 886],
+  const proj = (lon: number, lat: number): [number, number] => [
+    MX + Math.round(((lon + 180) / 360) * MW),
+    MY + Math.round(((80 - lat) / 140) * MH),
   ];
-  const baseY = 388;
-  for (const [label, val, col, bx] of bars) {
-    const hgt = Math.round((val / 132) * 100);
-    cv.rect(bx, baseY - hgt, 60, hgt, col);
-    cv.border(bx, baseY - hgt, 60, hgt, 2, BLACK);
-    drawTextCentered(cv, String(val), bx + 30, baseY - hgt - 20, 2, WHITE);
-    drawTextCentered(cv, label, bx + 30, baseY - 14, 1, BLACK);
-  }
+  const land = (pts: Array<[number, number]>, base: RGB): void => {
+    const px = pts.map(([lo, la]) => proj(lo, la));
+    cv.shadedPoly(px, lighten(base, 0.35), base);
+    cv.strokePoly(px, INK);
+  };
+  land(NA, LAND_NA);
+  land(GL, LAND_GL);
+  land(SA, LAND_SA);
+  land(AF, LAND_AF);
+  land(EU, LAND_EU);
+  land(UK, LAND_EU);
+  land(AS, LAND_AS);
+  land(JP, LAND_AS);
+  land(ID, LAND_NA);
+  land(NG, LAND_NA);
+  land(AU, LAND_AU);
+  land(NZ, LAND_AU);
+  cv.border(MX, MY, MW, MH, 3, INK);
 
-  // --- zigzag dividers
-  cv.zigzag(0, W, 400, 8, 32, MAGENTA, CYAN);
-  cv.zigzag(0, W, 638, 8, 32, CYAN, MAGENTA);
-  cv.zigzag(0, W, 856, 8, 32, MAGENTA, CYAN);
-  cv.zigzag(0, W, 948, 8, 32, CYAN, MAGENTA);
+  // --- numbered callouts: dot on the spot, badge + label, leader line
+  const callout = (lon: number, lat: number, bx: number, by: number, n: number, label: string, lx: number, ly: number): void => {
+    const [dx, dy] = proj(lon, lat);
+    cv.thickLine(bx, by, dx, dy, 2, INK);
+    cv.circle(dx, dy, 5, INK);
+    cv.circle(dx, dy, 3, ACCENT);
+    drawBadge(cv, bx, by, n);
+    drawText(cv, label, lx, ly, 1, INK);
+  };
+  callout(-3.7, 40.4, 502, 196, 1, "MADRID", 518, 192);
+  callout(34.5, 31.5, 646, 232, 2, "GAZA", 662, 228);
+  callout(56.5, 26.6, 700, 302, 3, "HORMUZ", 716, 298);
+  callout(-118.2, 34.1, 148, 218, 4, "LOS ANGELES", 58, 214);
+  callout(121.6, 25.0, 884, 246, 5, "TAIPEI", 900, 242);
+  callout(-170, 52, 86, 172, 6, "ALEUTIANS", 102, 168);
 
-  // --- MIDDLE LEFT: Gaza (lime panel)
-  drawPanel(cv, 16, 408, 486, 230, LIME);
-  drawText(cv, "GAZA FORCE", 36, 424, 4, BLACK);
-  drawText(cv, "GETS GO-AHEAD", 36, 460, 4, BLACK);
-  const sub2 = wrapText(
-    "Israel OKs a pilot intl force to disarm Hamas. Netanyahu-Eisenkot unity talks collapse.",
-    2,
-    400,
-  );
-  sub2.forEach((ln, i) => drawText(cv, ln, 36, 506 + i * 20, 2, BLACK));
-  // flag pictogram: pole + green flag + white star
-  cv.thickLine(452, 560, 452, 626, 4, BLACK);
-  cv.rect(452, 560, 44, 30, GREEN);
-  cv.border(452, 560, 44, 30, 2, BLACK);
-  cv.star(474, 575, 9, 4, 5, WHITE);
+  // --- compass rose in the open South Pacific
+  cv.circle(132, 445, 16, INK);
+  cv.circle(132, 445, 14, PAPER);
+  cv.poly([[132, 433], [127, 451], [132, 447], [137, 451]], INK);
+  drawTextCentered(cv, "N", 132, 419, 1, INK);
+  // map credit
+  drawText(cv, "NEWS MAP OF THE DAY", 30, 516, 1, INK);
 
-  // --- MIDDLE RIGHT: Hormuz (orange panel)
-  drawPanel(cv, 522, 408, 486, 230, ORANGE);
-  drawText(cv, "US SINKS IRAN", 542, 424, 4, BLACK);
-  drawText(cv, "SEA DRONE", 542, 460, 4, BLACK);
-  const sub3 = wrapText(
-    "CENTCOM blows up an IRGC drone laying mines in Hormuz. Rial hits 3m per dollar.",
-    2,
-    400,
-  );
-  sub3.forEach((ln, i) => drawText(cv, ln, 542, 506 + i * 20, 2, BLACK));
-  // drone pictogram: body + 4 arms + 4 rotors
-  const dx = 940;
-  const dy = 596;
-  cv.rect(dx - 16, dy - 7, 32, 14, BLACK);
-  cv.thickLine(dx - 16, dy, dx - 38, dy - 18, 3, BLACK);
-  cv.thickLine(dx + 16, dy, dx + 38, dy - 18, 3, BLACK);
-  cv.thickLine(dx - 16, dy, dx - 38, dy + 18, 3, BLACK);
-  cv.thickLine(dx + 16, dy, dx + 38, dy + 18, 3, BLACK);
-  for (const [rx, ry] of [
-    [dx - 38, dy - 18],
-    [dx + 38, dy - 18],
-    [dx - 38, dy + 18],
-    [dx + 38, dy + 18],
-  ] as Array<[number, number]>) {
-    cv.circle(rx, ry, 9, WHITE);
-    cv.circle(rx, ry, 4, BLACK);
-  }
-  cv.circle(dx, dy, 3, RED);
+  // --- rule under the map + column dividers
+  cv.rect(24, 548, W - 48, 2, INK);
+  cv.line(352, 556, 352, 872, RULE_GREY);
+  cv.line(672, 556, 672, 872, RULE_GREY);
 
-  // --- LOWER LEFT: LA quake (purple panel)
-  drawPanel(cv, 16, 646, 486, 210, PURPLE);
-  drawTextOutline(cv, "LA SHAKEN BY", 36, 662, 4, WHITE, BLACK);
-  drawTextOutline(cv, "5.0 QUAKE", 36, 698, 4, WHITE, BLACK);
-  const sub4 = wrapText(
+  // --- COLUMN A: Spain + Gaza
+  let endA = drawStory(cv, 24, 576, 320, 1, "SPAIN SWINGS RIGHT",
+    "PP wins 132 seats, Vox 52 makes it kingmaker. Sanchez concedes defeat and quits as party chief. Turnout near 80%, the highest since democracy.",
+    "LE MONDE - CNN - BBC");
+  endA = drawStory(cv, 24, endA + 18, 320, 2, "GAZA FORCE GETS GO-AHEAD",
+    "Israel OKs a pilot intl force to disarm Hamas. Netanyahu-Eisenkot unity talks collapse. The force would police a truce and guard aid.",
+    "ISRAEL MFA - SCMP - WAPO");
+  // about-this-map box, fills the column foot
+  cv.rect(24, 806, 320, 66, PAPER_DARK);
+  cv.border(24, 806, 320, 66, 1, INK);
+  drawText(cv, "ABOUT THIS MAP", 32, 814, 1, ACCENT);
+  drawText(cv, "NUMBERS ON THE MAP MATCH THE", 32, 830, 1, INK);
+  drawText(cv, "STORIES BELOW. SOURCES ARE", 32, 842, 1, INK);
+  drawText(cv, "NAMED UNDER EACH STORY.", 32, 854, 1, INK);
+
+  // --- COLUMN B: Spain seats chart (3D) + Hormuz
+  cv.rect(360, 576, 304, 200, PAPER_DARK);
+  cv.border(360, 576, 304, 200, 2, INK);
+  drawText(cv, "SPAIN DECIDES", 372, 586, 2, INK);
+  drawText(cv, "SEATS IN CONGRESS - 350 TOTAL", 372, 610, 1, INK);
+  cv.isoBox(622, 612, 22, PP_BLUE, lighten(PP_BLUE, 0.4), shade(PP_BLUE, 0.3));
+  const chartBase = 758;
+  const chartBars: Array<[string, number, RGB]> = [
+    ["PP", 132, PP_BLUE],
+    ["PSOE", 116, PSOE_RED],
+    ["VOX", 52, VOX_GREEN],
+    ["OTHERS", 50, OTH_GREY],
+  ];
+  chartBars.forEach(([label, val, col], i) => {
+    const bx = 388 + i * 68;
+    const hgt = Math.round((val / 132) * 118);
+    cv.bar3D(bx, chartBase, 44, hgt, 10, col, lighten(col, 0.4), shade(col, 0.3));
+    drawTextCentered(cv, String(val), bx + 22, chartBase - hgt + 6, 2, WHITE);
+    drawTextCentered(cv, label, bx + 22, chartBase + 6, 1, INK);
+  });
+  cv.line(372, chartBase, 652, chartBase, INK);
+  drawStory(cv, 360, 792, 304, 3, "US SINKS IRAN SEA DRONE",
+    "CENTCOM destroys an IRGC drone laying mines in Hormuz. Rial hits 3m per dollar.",
+    "CENTCOM - AL ARABIYA");
+
+  // --- COLUMN C: LA quake + Taiwan
+  let endC = drawStory(cv, 680, 576, 320, 4, "LA SHAKEN BY 5.0 QUAKE",
     "Strongest LA-area quake since 2014 rattles the coast off Manhattan Beach. 90+ aftershocks.",
-    2,
-    400,
-  );
-  sub4.forEach((ln, i) => drawText(cv, ln, 36, 744 + i * 20, 2, WHITE));
-  // crack zigzag across the bottom + tilted building
-  cv.thickLine(30, 836, 120, 822, 3, BLACK);
-  cv.thickLine(120, 822, 210, 838, 3, BLACK);
-  cv.thickLine(210, 838, 300, 820, 3, BLACK);
-  cv.thickLine(300, 820, 390, 836, 3, BLACK);
-  cv.thickLine(390, 836, 488, 824, 3, BLACK);
-  cv.poly(
-    [
-      [430, 800],
-      [486, 792],
-      [490, 838],
-      [434, 842],
-    ],
-    WHITE,
-  );
-  cv.rect(446, 806, 8, 8, BLACK);
-  cv.rect(464, 802, 8, 8, BLACK);
-
-  // --- LOWER RIGHT: Taiwan (cyan panel)
-  drawPanel(cv, 522, 646, 486, 210, CYAN);
-  drawText(cv, "TAIWAN: DPP", 542, 662, 4, BLACK);
-  drawText(cv, "SURGE!", 542, 698, 4, BLACK);
-  const sub5 = wrapText(
+    "ABC7");
+  endC = drawStory(cv, 680, endC + 18, 320, 5, "TAIWAN: DPP SURGE!",
     "Ruling party doubles to 10 of 22 local seats. China repeats its reunification line.",
-    2,
-    400,
-  );
-  sub5.forEach((ln, i) => drawText(cv, ln, 542, 744 + i * 20, 2, BLACK));
-  // Taiwan flag pictogram
-  cv.rect(906, 786, 84, 52, RED);
-  cv.border(906, 786, 84, 52, 2, BLACK);
-  cv.rect(906, 786, 42, 26, BLUE);
-  cv.circle(927, 799, 9, WHITE);
-  for (let a = 0; a < 12; a++) {
-    const ang = (Math.PI * a) / 6;
-    cv.line(
-      927 + Math.round(10 * Math.cos(ang)),
-      799 + Math.round(10 * Math.sin(ang)),
-      927 + Math.round(13 * Math.cos(ang)),
-      799 + Math.round(13 * Math.sin(ang)),
-      WHITE,
-    );
-  }
+    "AP");
+  // by-the-numbers mini panel, fills the column foot
+  cv.rect(680, 772, 320, 100, PAPER_DARK);
+  cv.border(680, 772, 320, 100, 1, INK);
+  drawText(cv, "BY THE NUMBERS", 692, 782, 1, ACCENT);
+  const stats: Array<[string, string]> = [
+    ["90+", "AFTERSHOCKS OFF LA"],
+    ["80%", "TURNOUT IN SPAIN"],
+    ["10/22", "SEATS FOR THE DPP"],
+  ];
+  stats.forEach(([num, label], i) => {
+    const sy = 800 + i * 22;
+    drawText(cv, num, 692, sy, 2, ACCENT);
+    drawText(cv, label, 692 + 70, sy + 3, 1, INK);
+  });
 
-  // --- ALASKA QUAKE panel (pink): the day's biggest shake, promoted
-  // from the ticker after the mock duel flagged burying a 7.4 while
-  // headlining a 5.0 a bad editorial call.
-  drawPanel(cv, 16, 864, 992, 84, PINK);
-  // tsunami wave pictogram, left: island + three wave lines
-  cv.poly(
-    [
-      [58, 936],
-      [80, 900],
-      [102, 936],
-    ],
-    GREEN,
-  );
-  cv.thickLine(48, 912, 66, 906, 3, BLUE);
-  cv.thickLine(66, 906, 84, 912, 3, BLUE);
-  cv.thickLine(84, 912, 102, 906, 3, BLUE);
-  cv.thickLine(102, 906, 116, 912, 3, BLUE);
-  cv.thickLine(48, 926, 66, 920, 3, BLUE);
-  cv.thickLine(66, 920, 84, 926, 3, BLUE);
-  cv.thickLine(84, 926, 102, 920, 3, BLUE);
-  cv.thickLine(102, 920, 116, 926, 3, BLUE);
-  drawTextCentered(cv, "MASSIVE QUAKE OFF ALASKA!", W / 2 + 40, 876, 3, BLACK);
-  drawTextCentered(cv, "7.4 quake off the Aleutians triggers a tsunami warning.", W / 2 + 40, 912, 2, BLACK);
-  // WOW! starburst, right
-  cv.star(948, 906, 40, 28, 10, YELLOW);
-  cv.star(948, 906, 34, 24, 10, RED);
-  drawTextCentered(cv, "WOW!", 948, 899, 1, YELLOW);
+  // --- ALASKA strip, full width: the day's biggest shake
+  cv.rect(24, 884, 976, 56, PAPER_DARK);
+  cv.border(24, 884, 976, 56, 2, INK);
+  cv.rect(36, 896, 22, 22, ACCENT);
+  drawTextCentered(cv, "6", 47, 899, 2, WHITE);
+  drawText(cv, "MASSIVE QUAKE OFF ALASKA!", 66, 899, 2, INK);
+  drawText(cv, "7.4 quake off the Aleutians triggers a tsunami warning. SOURCE: NEWSWEEK", 66, 922, 1, INK);
+  // wave pictogram, right: island + three wave lines
+  cv.poly([[916, 932], [934, 902], [952, 932]], LAND_NA);
+  cv.thickLine(906, 910, 922, 904, 3, PP_BLUE);
+  cv.thickLine(922, 904, 938, 910, 3, PP_BLUE);
+  cv.thickLine(938, 910, 954, 904, 3, PP_BLUE);
+  cv.thickLine(954, 904, 968, 910, 3, PP_BLUE);
+  cv.thickLine(906, 924, 922, 918, 3, PP_BLUE);
+  cv.thickLine(922, 918, 938, 924, 3, PP_BLUE);
+  cv.thickLine(938, 924, 954, 918, 3, PP_BLUE);
+  cv.thickLine(954, 918, 968, 924, 3, PP_BLUE);
 
-  // --- ticker strip
-  cv.rect(0, 956, W, 68, BLACK);
+  // --- sources line
+  drawTextCentered(cv, "SOURCES: LE MONDE, CNN, BBC, AP, CENTCOM, AL ARABIYA, ABC7, NEWSWEEK", W / 2, 946, 1, ACCENT);
+
+  // --- ticker strip (inside the frame)
+  cv.rect(16, 956, 992, 60, BLACK);
   drawTextCentered(cv, "BLACK FRIDAY $13.1BN +++ SWISS EASE ARMS EXPORTS", W / 2, 966, 2, YELLOW);
   drawTextCentered(cv, "MIKE LOVE DIES AT 85 +++ KIM TO VISIT CHINA", W / 2, 992, 2, YELLOW);
 
